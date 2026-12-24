@@ -62,6 +62,13 @@ class ProxyModeTests(unittest.TestCase):
             if orig_env is not None:
                 os.environ["GEMINI_API_KEY"] = orig_env
 
+    def test_settings_model_defaults_wired_to_litellm_api(self):
+        import zoltraak.settings as s
+        self.assertEqual(api.LitellmApi.DEFAULT_MODEL_GEMINI, s.default_model_gemini)
+        self.assertEqual(api.LitellmApi.DEFAULT_MODEL_ANTHROPIC, s.default_model_anthropic)
+        self.assertEqual(api.LitellmApi.DEFAULT_MODEL_GROQ, s.default_model_groq)
+        self.assertEqual(api.LitellmApi.DEFAULT_MODEL_MISTRAL, s.default_model_mistral)
+
 
 if __name__ == "__main__":
     unittest.main()
