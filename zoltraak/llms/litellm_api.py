@@ -13,26 +13,92 @@ from zoltraak.utils.file_util import FileUtil
 from zoltraak.utils.log_util import log, log_head, log_w
 
 
+import hashlib
+import json
+from pathlib import Path
+
+
+class ProxyResponseRequired(RuntimeError):
+    """Raised when ZOLTRAAK_PROXY_DIR is active and no cached LLM response exists yet."""
+
+    def __init__(self, request_path: str, response_path: str, prompt_hash: str):
+        self.request_path = request_path
+        self.response_path = response_path
+        self.prompt_hash = prompt_hash
+        super().__init__(
+            f"NEEDS_LLM_RESPONSE hash={prompt_hash} request={request_path} response={response_path}"
+        )
+
+
+def _get_proxy_dir() -> Path | None:
+    raw = os.getenv("ZOLTRAAK_PROXY_DIR", "").strip()
+    return Path(raw) if raw else None
+
+
+def _proxy_hash(model: str, prompt: str, response_format: Any = None) -> str:
+    fmt = getattr(response_format, "__name__", str(response_format)) if response_format else ""
+    payload = json.dumps({"model": model, "prompt": prompt, "response_format": fmt}, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _proxy_lookup_or_pause(
+    model: str,
+    prompt: str,
+    *,
+    max_tokens: int = 4000,
+    temperature: float = 0.0,
+    metadata: Any = None,
+    response_format: Any = None,
+) -> str | None:
+    proxy_dir = _get_proxy_dir()
+    if proxy_dir is None:
+        return None
+    responses_dir = proxy_dir / "responses"
+    responses_dir.mkdir(parents=True, exist_ok=True)
+    prompt_hash = _proxy_hash(model, prompt, response_format)
+    response_path = responses_dir / f"{prompt_hash}.txt"
+    if response_path.is_file():
+        return response_path.read_text(encoding="utf-8").strip()
+    request_path = proxy_dir / "pending_request.json"
+    req_data = {
+        "prompt_hash": prompt_hash,
+        "model": model,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "response_format": getattr(response_format, "__name__", None) if response_format else None,
+        "metadata": dict(metadata) if isinstance(metadata, dict) else None,
+        "response_path": str(response_path),
+        "prompt": prompt,
+    }
+    request_path.write_text(json.dumps(req_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    raise ProxyResponseRequired(str(request_path), str(response_path), prompt_hash)
+
+
+_litellm_module = None
+
+
 def import_litellm():
+    """Lazily import litellm so proxy mode and unit tests work without litellm installed."""
+    global _litellm_module
+    if _litellm_module is not None:
+        return _litellm_module
+
     # litellmのログレベル（importする前に指定すること！）
     os.environ["LITELLM_LOG"] = "ERROR"
 
-    import litellm
+    import litellm as _litellm
 
     # デバッグ用(ローカル環境でのみ利用すること！)
-    litellm.set_verbose = False
-    litellm.suppress_debug_info = True
+    _litellm.set_verbose = False
+    _litellm.suppress_debug_info = True
 
-    # athina
-    # litellm.success_callback = ["athina"]
-
-    # langfuse
-    # litellm.success_callback = ["langfuse"]
-    # litellm.failure_callback = ["langfuse"]
-    return litellm
+    if "logger_" in globals():
+        _litellm.callbacks = [logger_]
+    _litellm_module = _litellm
+    return _litellm_module
 
 
-litellm = import_litellm()
+litellm: Any = None
 
 
 class EvalMetadata(TypedDict):
@@ -103,7 +169,13 @@ class LitellmParams(TypedDict):
         return cls(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature, metadata=metadata)
 
 
-class ModelStatsLogger(litellm.integrations.custom_logger.CustomLogger):
+try:
+    from litellm.integrations.custom_logger import CustomLogger as _CustomLogger
+except ImportError:
+    _CustomLogger = object  # type: ignore[assignment,misc]
+
+
+class ModelStatsLogger(_CustomLogger):
     def __init__(self):
         self.stats = defaultdict(lambda: {"count": 0, "total_tokens": 0, "start_time": None, "end_time": None})
 
@@ -133,7 +205,7 @@ class ModelStatsLogger(litellm.integrations.custom_logger.CustomLogger):
 
 # ロガーを設定(ファイル内グローバル変数)
 logger_ = ModelStatsLogger()
-litellm.callbacks = [logger_]
+# callbacks registered lazily inside import_litellm() when litellm is available
 
 
 # https://ai.google.dev/pricing#1_5flash
@@ -236,7 +308,20 @@ def generate_response_raw(
     if metadata is None:
         metadata = LitellmMetadata.new()
 
-    response = litellm.completion(
+    proxied = _proxy_lookup_or_pause(
+        model=model,
+        prompt=prompt,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        metadata=metadata,
+        response_format=response_format,
+    )
+    if proxied is not None:
+        log_head("response_text (proxy)", proxied)
+        return proxied
+
+    _litellm = import_litellm()
+    response = _litellm.completion(
         model=model,
         messages=[{"content": prompt, "role": "user"}],
         max_tokens=max_tokens,
@@ -292,7 +377,7 @@ class LitellmApi:
         self.api_key_dict = {}  # key: llm_provider => api_key
         self.model_group2model_dict = {}  # key: model_group => model
 
-    def _get_router(self, model: str) -> litellm.Router:
+    def _get_router(self, model: str) -> Any:
         """Initialize and return a router with proper configuration."""
 
         # TODO: primary_modelによって動的にルーターを切り替える必要がありそう
@@ -300,14 +385,15 @@ class LitellmApi:
             if model in self.model_group2model_dict.values():
                 return self._router
             # 対応してないモデルでは生のlitellmを使う
-            return litellm
+            return import_litellm()
 
         # self._routerを初期化
         model_config_list = self._create_model_list(primary_model=model)
         model_config_list_dict = [asdict(model) for model in model_config_list]
         fallback_rule_list = self._create_fallback_rule_list(model_config_list)
 
-        self._router = litellm.Router(
+        _litellm = import_litellm()
+        self._router = _litellm.Router(
             model_list=model_config_list_dict,
             fallbacks=fallback_rule_list,
             retry_after=10,
@@ -323,7 +409,10 @@ class LitellmApi:
 
         # モデルとAPIキーの設定を動的に生成
         fallback_models = []
-        llm_providers = os.getenv("API_MODELS").split(",")
+        raw_api_models = os.getenv("API_MODELS", "")
+        llm_providers = [p.strip() for p in raw_api_models.split(",") if p.strip()]
+        if not llm_providers:
+            raise ValueError("API_MODELS environment variable is not set or empty.")
 
         for llm_provider in llm_providers:
             keys_env_name = f"{llm_provider.upper()}_API_KEYS"
@@ -468,6 +557,15 @@ class LitellmApi:
 
     async def _generate_async(self, litellm_params: LitellmParams) -> str:
         """Handle async response generation."""
+        proxied = _proxy_lookup_or_pause(
+            model=litellm_params["model"],
+            prompt=litellm_params["messages"][0]["content"],
+            max_tokens=litellm_params.get("max_tokens", 4000),
+            temperature=litellm_params.get("temperature", 0.0),
+            metadata=litellm_params.get("metadata"),
+        )
+        if proxied is not None:
+            return proxied
         router = self._get_router(litellm_params["model"])
         response = await router.acompletion(**litellm_params)
         return await anyio.to_thread.run_sync(self._process_response, response, litellm_params)
@@ -478,13 +576,22 @@ class LitellmApi:
         is_first_try: bool = True,  # noqa: FBT001
     ) -> str:
         """Handle sync response generation."""
+        proxied = _proxy_lookup_or_pause(
+            model=litellm_params["model"],
+            prompt=litellm_params["messages"][0]["content"],
+            max_tokens=litellm_params.get("max_tokens", 4000),
+            temperature=litellm_params.get("temperature", 0.0),
+            metadata=litellm_params.get("metadata"),
+        )
+        if proxied is not None:
+            return proxied
         router = self._get_router(litellm_params["model"])
         response = router.completion(**litellm_params)
         return self._process_response(response=response, litellm_params=litellm_params, is_first_try=is_first_try)
 
     def _process_response(
         self,
-        response: litellm.ModelResponse,
+        response: Any,
         litellm_params: LitellmParams,
         is_first_try: bool = True,  # noqa: FBT001
     ) -> str:  # noqa: FBT001
