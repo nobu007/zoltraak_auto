@@ -365,11 +365,11 @@ class LitellmApi:
     同期と非同期を正しく橋渡しするために、anyioのrun系関数（anyio.runやto_thread.run_sync）を使う。
     """
 
-    # Model constants
-    DEFAULT_MODEL_GEMINI = "gemini/gemini-1.5-flash-latest"
-    DEFAULT_MODEL_ANTHROPIC = "claude-3-haiku-20240307"
-    DEFAULT_MODEL_GROQ = "groq/llama-3.1-70b-versatile"  # TODO: use "llama-3.2-11b-vision-preview"
-    DEFAULT_MODEL_MISTRAL = "mistral/mistral-large-2407"
+    # Model constants (sourced from settings so env vars override cleanly)
+    DEFAULT_MODEL_GEMINI = settings.default_model_gemini
+    DEFAULT_MODEL_ANTHROPIC = settings.default_model_anthropic
+    DEFAULT_MODEL_GROQ = settings.default_model_groq
+    DEFAULT_MODEL_MISTRAL = settings.default_model_mistral
 
     def __init__(self, logger: ModelStatsLogger = logger_):
         self.logger = logger

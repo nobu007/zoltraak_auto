@@ -36,10 +36,16 @@ if mistral_api_keys:
     if mistral_api_key and not os.getenv("MISTRAL_API_KEY"):
         os.environ["MISTRAL_API_KEY"] = mistral_api_key
 
+# provider default models (override via environment variables without editing code)
+default_model_gemini = os.getenv("MODEL_NAME_GEMINI", "gemini/gemini-1.5-flash-latest")
+default_model_anthropic = os.getenv("MODEL_NAME_ANTHROPIC", "claude-3-haiku-20240307")
+default_model_groq = os.getenv("MODEL_NAME_GROQ", "groq/llama-3.1-70b-versatile")
+default_model_mistral = os.getenv("MODEL_NAME_MISTRAL", "mistral/mistral-large-2407")
+
 # model_name
-model_name = os.getenv("MODEL_NAME_DEFAULT", "gemini/gemini-1.5-flash-latest")
+model_name = os.getenv("MODEL_NAME_DEFAULT", default_model_gemini)
 model_name_lite = os.getenv("MODEL_NAME_LITE", model_name)  # 通常よりも簡単な処理用のllmモデル名
-model_name_smart = os.getenv("MODEL_NAME_SMART", model_name)  # 通常よりも不雑な処理用のllmモデル名
+model_name_smart = os.getenv("MODEL_NAME_SMART", model_name)  # 通常よりも複雑な処理用のllmモデル名
 print("model_name=", model_name)
 print("model_name_lite=", model_name_lite)
 print("model_name_smart=", model_name_smart)
