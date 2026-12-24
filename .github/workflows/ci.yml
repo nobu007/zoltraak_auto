@@ -80,9 +80,9 @@ jobs:                                                                         # 
     runs-on: ubuntu-latest                                                    # - Ubuntu最新版で実行
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') # - releaseブランチへのプッシュ時のみ実行
     steps:                                                                    # - ステップの定義
-      - uses: actions/checkout@v4                                             # -- リポジトリのチェックアウト（v2）
+      - uses: actions/checkout@v4                                             # -- リポジトリのチェックアウト（v4）
       - name: Set up Python                                                   # -- Pythonのセットアップ
-        uses: actions/setup-python@v4                                         # --- Python環境のセットアップ（v2）
+        uses: actions/setup-python@v4                                         # --- Python環境のセットアップ（v4）
         with:                                                                 # --- オプション
           python-version: "3.11"                                              # ---- Python 3.11を使用
       - name: Install dependencies                                            # -- 依存関係のインストール
