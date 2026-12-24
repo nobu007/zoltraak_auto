@@ -1,37 +1,10 @@
-# [システム名]のファイル・フォルダ構成（完全版）
+# [システム名] ファイル・フォルダ構成（完全版）
 
-plain txt で省略なしのディレクトリ、ファイル構成のみを記載してください。
+## ゴール: {prompt}
 
-## ゴール
+以下のルールで、プロジェクト全体のディレクトリ・ファイル構成を Markdown で過不足なく出力してください。
 
-<goal_prompt>
-{prompt}
-</goal_prompt>
-
-## 1. ファイル・フォルダ構成
-
-- plain txt で省略なしのディレクトリ、ファイル構成
-- ルートディレクトリ(通常は generated)は省略し、直下のディレクトリからの相対パスで全ファイルを網羅的に記載（内容は必要なし）
-
-## 2. 注意点
-
-- 不明点があっても省略しないでください。
-- pyproject.toml や README.md も省略せずに記載してください。
-- フォルダの記載は不要です。
-
-## 3. サンプル
-
-次のようにファイルパスのみを列記してください。
-後ほどプログラムでファイルリストを使って一括処理するのでミスなく正確にお願いします。
-
-XXXX はシステムを一意に識別するための canonical_name です。
-YYYY は python パッケージなどの最上位のサブフォルダです。
-
-```plaintext
-XXXX/pyproject.toml
-XXXX/README.md
-XXXX/YYYY/pyproject.toml
-XXXX/YYYY/prompts/zoltraak/zoltraak_prompt_aaaa.md
-XXXX/YYYY/prompts/zoltraak/zoltraak_prompt_aaaa.py
-XXXX/YYYY/src/main.py
-```
+- ルートディレクトリから末端ファイルまで省略（`...`）なしで記述する
+- 各ファイルに1行の責務コメントを付ける
+- 不要な空ディレクトリや重複ファイルを作らない
+- ソースコード（`src/` またはパッケージ配下）、テスト（`tests/`）、設定（`pyproject.toml` / `Dockerfile` 等）、ドキュメント（`README.md`）を明確に分離する
