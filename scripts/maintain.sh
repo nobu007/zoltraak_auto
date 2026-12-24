@@ -3,7 +3,15 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_DIR"
+REPO_SLUG="nobu007/zoltraak_auto"
 CMD="${1:-check}"
+
+load_auth() {
+  [ -f "$HOME/.zoltraak_env" ] && . "$HOME/.zoltraak_env"
+  : "${GH_PAT:?GH_PAT is not set}"
+  export GH_TOKEN="$GH_PAT"
+  AUTH_B64="$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w 0)"
+}
 
 case "$CMD" in
   check)
@@ -36,9 +44,7 @@ PY
     MSG="${3:?usage: maintain.sh ship <branch> <message> <pr_title> [body_file]}"
     TITLE="${4:?usage: maintain.sh ship <branch> <message> <pr_title> [body_file]}"
     BODY_FILE="${5:-}"
-    [ -f "$HOME/.zoltraak_env" ] && . "$HOME/.zoltraak_env"
-    : "${GH_PAT:?GH_PAT is not set}"
-    AUTH_B64="$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w 0)"
+    load_auth
     git checkout -B "$BRANCH"
     git config user.name "nobuo kawasaki"
     git config user.email "klvx01@gmail.com"
@@ -47,48 +53,25 @@ PY
       git commit -m "$MSG"
     fi
     git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $AUTH_B64" push -u origin "$BRANCH"
-    python3 - "$BRANCH" "$TITLE" "$BODY_FILE" << 'PY'
-import json, os, sys, urllib.request
-branch, title, body_file = sys.argv[1], sys.argv[2], sys.argv[3]
-body = open(body_file, encoding="utf-8").read() if body_file else ""
-tok = os.environ["GH_PAT"]
-ua = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
-req = urllib.request.Request(
-    "https://api.github.com/repos/nobu007/zoltraak_auto/pulls",
-    data=json.dumps({"title": title, "head": branch, "base": "main", "body": body}).encode(),
-    headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {tok}", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": ua, "Content-Type": "application/json"},
-    method="POST",
-)
-with urllib.request.urlopen(req, timeout=20) as r:
-    d = json.load(r)
-    print("PR_CREATED:", d.get("number"), d.get("html_url"))
-PY
+    if [ -n "$BODY_FILE" ] && [ -f "$BODY_FILE" ]; then
+      gh pr create -R "$REPO_SLUG" --base main --head "$BRANCH" --title "$TITLE" --body-file "$BODY_FILE"
+    else
+      gh pr create -R "$REPO_SLUG" --base main --head "$BRANCH" --title "$TITLE" --body "$MSG"
+    fi
     ;;
   merge)
     PR="${2:?usage: maintain.sh merge <pr_number>}"
-    [ -f "$HOME/.zoltraak_env" ] && . "$HOME/.zoltraak_env"
-    : "${GH_PAT:?GH_PAT is not set}"
-    AUTH_B64="$(printf 'x-access-token:%s' "$GH_PAT" | base64 -w 0)"
-    python3 - "$PR" << 'PY'
-import json, os, sys, urllib.request
-pr = sys.argv[1]
-tok = os.environ["GH_PAT"]
-ua = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
-req = urllib.request.Request(
-    f"https://api.github.com/repos/nobu007/zoltraak_auto/pulls/{pr}/merge",
-    data=json.dumps({"merge_method": "merge"}).encode(),
-    headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {tok}", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": ua, "Content-Type": "application/json"},
-    method="PUT",
-)
-with urllib.request.urlopen(req, timeout=20) as r:
-    d = json.load(r)
-    print("PR_MERGED:", pr, d.get("merged"), d.get("sha", "")[:7])
-PY
+    load_auth
+    gh pr merge -R "$REPO_SLUG" "$PR" --merge
     git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $AUTH_B64" fetch origin main
     git checkout -B main origin/main
     ;;
+  status)
+    load_auth
+    gh pr list -R "$REPO_SLUG" --state all --limit 10
+    ;;
   *)
-    echo "Usage: $0 {check|ship <branch> <msg> <title> [body_file]|merge <pr>}" >&2
+    echo "Usage: $0 {check|status|ship <branch> <msg> <title> [body_file]|merge <pr>}" >&2
     exit 2
     ;;
 esac
