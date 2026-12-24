@@ -41,19 +41,5 @@ RUN poetry config virtualenvs.create true && \
     poetry config virtualenvs.in-project true && \
     poetry install --with test,lint --no-interaction --no-ansi
 
-# ユーザーの切り替え
-USER root
-
-# Poetryのパスを環境変数に追加
-ENV PATH="/root/.local/bin:/app/.venv/bin:$PATH"
-
-# Poetryのインストール
-RUN pip install --no-cache-dir poetry
-
-# Poetryの設定と依存関係のインストール
-RUN poetry config virtualenvs.create true && \
-    poetry config virtualenvs.in-project true && \
-    poetry install --with test,lint --no-interaction --no-ansi
-
 # デフォルトコマンド
 CMD ["bash"]
